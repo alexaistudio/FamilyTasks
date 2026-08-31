@@ -57,9 +57,8 @@ class BluetoothSyncService : Service() {
     private val incomingHandlers = Executors.newFixedThreadPool(2)
     private val outgoingHandler = Executors.newSingleThreadExecutor()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
-    private val seenPeers = ConcurrentHashMap<String, SeenPeer>()
-    private val seenLegacyPeers = ConcurrentHashMap<String, SeenLegacyPeer>()
-    private val attempts = ConcurrentHashMap<String, AttemptState>()
+    private val seenPeers = ConcurrentHashMap<PeerKey, SeenPeer>()
+    private val attempts = ConcurrentHashMap<PeerKey, AttemptState>()
     private val radioLock = Any()
 
     @Volatile private var activeServer: BluetoothServerSocket? = null
@@ -189,11 +188,14 @@ class BluetoothSyncService : Service() {
                     BluetoothPeerState.markWaiting(this)
                     while (running.get()) {
                         val socket = server.accept()
-                        incomingHandlers.execute { exchange(socket, asClient = false, peerAddress = socket.remoteDevice.address) }
+                        incomingHandlers.execute { exchangeIncoming(socket, socket.remoteDevice.address) }
                     }
                 }
             } catch (error: Exception) {
                 SyncLog.log(this, "BT: серверный сокет закрылся: ${error.message}")
+                if (error.message.orEmpty().contains("non-active user", ignoreCase = true)) {
+                    BluetoothPeerState.markUnavailable(this, "Bluetooth недоступен в неактивном профиле Android")
+                }
                 if (running.get()) pauseRetry()
             } finally {
                 stopRadio(adapter)
@@ -239,7 +241,7 @@ class BluetoothSyncService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun refreshAdvertisingNow(force: Boolean) {
-        if (!running.get()) return
+        if (!running.get() || exchangeInProgress.get()) return
         val adapter = activeAdapter ?: return
         val psm = activePsm.takeIf { it != 0 } ?: return
         val advertiser = adapter.bluetoothLeAdvertiser ?: return
@@ -314,7 +316,7 @@ class BluetoothSyncService : Service() {
         pairingFuture = null
         activePsm = 0
         seenPeers.clear()
-        seenLegacyPeers.clear()
+        attempts.clear()
         if (adapter == null || !hasBluetoothPermissions()) return
         runCatching { adapter.bluetoothLeScanner?.stopScan(scanCallback) }
         runCatching { adapter.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback) }
@@ -326,10 +328,7 @@ class BluetoothSyncService : Service() {
         val record = result.scanRecord ?: return
         val remote = record.getManufacturerSpecificData(BEACON_MANUFACTURER_ID)
             ?.let(BluetoothBeaconCodec::decode)
-        if (remote == null) {
-            rememberLegacyPeer(result, record.getManufacturerSpecificData(LEGACY_MANUFACTURER_ID))
-            return
-        }
+            ?: return
         val digest = synchronized(radioLock) { localDigest?.copyOf() } ?: return
         val relation = try {
             BluetoothBeaconCodec.relation(
@@ -351,17 +350,9 @@ class BluetoothSyncService : Service() {
 
         val now = SystemClock.elapsedRealtime()
         val address = result.device.address
-        val firstSighting = !seenPeers.containsKey(address)
-        seenLegacyPeers.remove(address)
-        seenPeers.compute(address) { _, previous ->
-            SeenPeer(
-                result = result,
-                beacon = remote,
-                firstSeenElapsed = previous?.firstSeenElapsed ?: now,
-                lastSeenElapsed = now
-            )
-        }
-        if (firstSighting) {
+        val key = PeerKey(remote.epoch, remote.pairingId)
+        val previous = seenPeers.put(key, SeenPeer(result, remote, now))
+        if (previous == null) {
             val state = if (relation == BeaconRelation.SAME_STATE) "совпадает" else "ОТЛИЧАЕТСЯ"
             SyncLog.log(this, "BT: рядом телефон ${SyncLog.mask(address)}, состояние $state")
         }
@@ -374,22 +365,25 @@ class BluetoothSyncService : Service() {
         val digest = synchronized(radioLock) { localDigest?.copyOf() } ?: return
         val now = SystemClock.elapsedRealtime()
         try {
-            seenPeers.entries.removeIf { now - it.value.lastSeenElapsed > PEER_TTL_MS }
-            seenLegacyPeers.entries.removeIf { now - it.value.lastSeenElapsed > PEER_TTL_MS }
+            seenPeers.entries.removeIf {
+                it.key.epoch != local.epoch || now - it.value.lastSeenElapsed > PEER_TTL_MS
+            }
             val familyPeers = seenPeers.values.filter { peer ->
-                BluetoothBeaconCodec.relation(
+                when (BluetoothBeaconCodec.relation(
                     peer.beacon,
                     bluetoothDeviceId,
                     digest,
                     app.syncKeys::authenticationProof
-                ) != BeaconRelation.FOREIGN_FAMILY
+                )) {
+                    BeaconRelation.SAME_STATE, BeaconRelation.DIFFERENT_STATE -> true
+                    BeaconRelation.FOREIGN_FAMILY, BeaconRelation.SELF -> false
+                }
             }
             if (!app.syncHealth.bluetoothInitiationAllowed(preferences, app.sync.info().configured)) return
             if (now - lastOutgoingAttemptElapsed < GLOBAL_ATTEMPT_GAP_MS) return
 
             if (familyPeers.isNotEmpty()) {
-                val allIds = familyPeers.map { it.beacon.pairingId } + local.pairingId
-                val partnerId = BluetoothPairingPlanner.partnerFor(local.pairingId, allIds)
+                val partnerId = BluetoothPairingPlanner.partnerFor(local, familyPeers.map(SeenPeer::beacon))
                 val partner = familyPeers
                     .filter { it.beacon.pairingId == partnerId }
                     .maxByOrNull { it.lastSeenElapsed }
@@ -400,108 +394,117 @@ class BluetoothSyncService : Service() {
                         digest,
                         app.syncKeys::authenticationProof
                     )
-                    val preferred = Integer.compareUnsigned(local.pairingId, partner.beacon.pairingId) < 0
+                    val preferred = BluetoothPairingPlanner.shouldInitiate(
+                        local.pairingId,
+                        partner.beacon.pairingId
+                    )
                     if (relation == BeaconRelation.DIFFERENT_STATE &&
-                        (preferred || now - partner.firstSeenElapsed >= INITIATOR_GRACE_MS) &&
-                        queueOutgoing(partner.result, partner.beacon.psm, partner.beacon.stateTag.contentHashCode(), now)
+                        preferred && queueOutgoing(partner, now)
                     ) return
                 }
+                return
             }
-
-            // Rolling-upgrade fallback. A 2.0.9 peer has no v3 keyed beacon;
-            // wait briefly for a scan response before using its legacy identity.
-            val legacy = seenLegacyPeers.values
-                .filter { now - it.firstSeenElapsed >= LEGACY_DISCOVERY_GRACE_MS }
-                .sortedWith { left, right -> Integer.compareUnsigned(left.peerId, right.peerId) }
-                .firstOrNull { peer ->
-                    val preferred = Integer.compareUnsigned(legacyPeerId, peer.peerId) < 0
-                    preferred || now - peer.firstSeenElapsed >= INITIATOR_GRACE_MS
-                }
-            if (legacy != null) queueOutgoing(legacy.result, legacy.psm, LEGACY_STATE_HASH, now)
         } finally {
             digest.fill(0)
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun rememberLegacyPeer(result: ScanResult, raw: ByteArray?) {
-        if (raw == null || raw.size < LEGACY_PAYLOAD_BYTES) return
-        val decoded = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
-        val psm = decoded.short.toInt() and 0xffff
-        val peerId = decoded.int
-        if (psm == 0 || peerId == legacyPeerId) return
-        val now = SystemClock.elapsedRealtime()
-        val address = result.device.address
-        seenLegacyPeers.compute(address) { _, previous ->
-            SeenLegacyPeer(result, psm, peerId, previous?.firstSeenElapsed ?: now, now)
-        }
+    @SuppressLint("MissingPermission", "NewApi")
+    private fun queueOutgoing(peer: SeenPeer, now: Long): Boolean {
+        val key = PeerKey(peer.beacon.epoch, peer.beacon.pairingId)
+        return queueOutgoing(peer.result, peer.beacon.psm, key, peer.beacon.stateTag.contentHashCode(), now)
     }
 
     @SuppressLint("MissingPermission", "NewApi")
-    private fun queueOutgoing(result: ScanResult, psm: Int, stateHash: Int, now: Long): Boolean {
+    private fun queueOutgoing(
+        result: ScanResult,
+        psm: Int,
+        key: PeerKey,
+        stateHash: Int,
+        now: Long
+    ): Boolean {
         val address = result.device.address
-        val attempt = attempts[address]
+        val attempt = attempts[key]
         val retryDelay = attempt?.retryDelayFor(stateHash) ?: 0L
         if (attempt != null && now - attempt.lastAttemptElapsed < retryDelay) return false
+        if (!exchangeInProgress.compareAndSet(false, true)) return false
         lastOutgoingAttemptElapsed = now
         outgoingHandler.execute {
-            BluetoothPeerState.markFound(this)
-            SyncLog.log(this, "BT: подключаюсь к ${SyncLog.mask(address)}…")
-            val socket = runCatching { result.device.createInsecureL2capChannel(psm) }
-                .onFailure {
-                    SyncLog.log(this, "BT: канал к ${SyncLog.mask(address)} не открылся: ${it.message}")
+            var socket: BluetoothSocket? = null
+            var timeout: ScheduledFuture<*>? = null
+            var connected = false
+            var success = false
+            try {
+                BluetoothPeerState.markFound(this)
+                SyncLog.log(this, "BT: подключаюсь к ${SyncLog.mask(address)}…")
+                socket = result.device.createInsecureL2capChannel(psm)
+                timeout = scheduleSocketTimeout(socket)
+                attempts[key] = AttemptState(now, stateHash, attempt?.failures ?: 0)
+                socket.connect()
+                connected = true
+                protocol.exchangeAsClient(socket)
+                attempts[key] = AttemptState(SystemClock.elapsedRealtime(), stateHash, 0)
+                success = true
+            } catch (error: Exception) {
+                attempts[key] = AttemptState(
+                    SystemClock.elapsedRealtime(),
+                    stateHash,
+                    (attempt?.failures ?: 0) + 1
+                )
+                val detail = error.message ?: error.javaClass.simpleName
+                if (connected) {
+                    SyncLog.log(this, "BT: обмен с ${SyncLog.mask(address)} оборвался (клиент): $detail")
+                } else {
+                    SyncLog.log(this, "BT: подключение к ${SyncLog.mask(address)} не удалось: $detail")
                 }
-                .getOrNull() ?: return@execute
-            attempts[address] = AttemptState(now, stateHash, attempt?.failures ?: 0)
-            runCatching { socket.connect() }
-                .onSuccess { exchange(socket, asClient = true, peerAddress = address) }
-                .onFailure { error ->
-                    attempts[address] = AttemptState(
-                        SystemClock.elapsedRealtime(),
-                        stateHash,
-                        (attempt?.failures ?: 0) + 1
-                    )
-                    SyncLog.log(this, "BT: подключение к ${SyncLog.mask(address)} не удалось: ${error.message}")
-                    BluetoothPeerState.markConnectionFailed(this)
-                    runCatching { socket.close() }
-                }
+                BluetoothPeerState.markConnectionFailed(this)
+            } finally {
+                timeout?.cancel(false)
+                runCatching { socket?.close() }
+                exchangeInProgress.set(false)
+                if (success) requestAdvertisementRefresh()
+            }
         }
         return true
     }
 
-    private fun exchange(socket: BluetoothSocket, asClient: Boolean, peerAddress: String) {
+    private fun exchangeIncoming(socket: BluetoothSocket, peerAddress: String) {
         if (!exchangeInProgress.compareAndSet(false, true)) {
             SyncLog.log(this, "BT: соединение с ${SyncLog.mask(peerAddress)} отклонено: уже идёт обмен")
             runCatching { socket.close() }
             return
         }
         BluetoothPeerState.markFound(this)
+        val timeout = scheduleSocketTimeout(socket)
+        var success = false
         try {
-            if (asClient) protocol.exchangeAsClient(socket) else protocol.exchangeAsServer(socket)
-            attempts[peerAddress] = AttemptState(SystemClock.elapsedRealtime(), 0, 0)
-            requestAdvertisementRefresh()
+            protocol.exchangeAsServer(socket)
+            success = true
         } catch (error: Exception) {
-            val previous = attempts[peerAddress]
-            attempts[peerAddress] = AttemptState(
-                SystemClock.elapsedRealtime(),
-                previous?.stateHash ?: 0,
-                (previous?.failures ?: 0) + 1
-            )
-            val role = if (asClient) "клиент" else "сервер"
+            val detail = error.message ?: error.javaClass.simpleName
             SyncLog.log(
                 this,
-                "BT: обмен с ${SyncLog.mask(peerAddress)} оборвался ($role): ${error.message}"
+                "BT: обмен с ${SyncLog.mask(peerAddress)} оборвался (сервер): $detail"
             )
             if (error.message.orEmpty().contains("recovery-ключ")) {
                 BluetoothPeerState.markKeyMismatch(this)
             } else {
                 BluetoothPeerState.markConnectionFailed(this)
             }
-            runCatching { socket.close() }
         } finally {
+            timeout.cancel(false)
+            runCatching { socket.close() }
             exchangeInProgress.set(false)
+            if (success) requestAdvertisementRefresh()
         }
     }
+
+    private fun scheduleSocketTimeout(socket: BluetoothSocket): ScheduledFuture<*> =
+        scheduler.schedule(
+            { runCatching { socket.close() } },
+            EXCHANGE_TIMEOUT_SECONDS,
+            TimeUnit.SECONDS
+        )
 
     private fun pauseRetry() {
         try {
@@ -549,17 +552,10 @@ class BluetoothSyncService : Service() {
     private data class SeenPeer(
         val result: ScanResult,
         val beacon: BluetoothBeacon,
-        val firstSeenElapsed: Long,
         val lastSeenElapsed: Long
     )
 
-    private data class SeenLegacyPeer(
-        val result: ScanResult,
-        val psm: Int,
-        val peerId: Int,
-        val firstSeenElapsed: Long,
-        val lastSeenElapsed: Long
-    )
+    private data class PeerKey(val epoch: Int, val pairingId: Int)
 
     private data class AttemptState(
         val lastAttemptElapsed: Long,
@@ -583,7 +579,6 @@ class BluetoothSyncService : Service() {
         private const val LEGACY_MANUFACTURER_ID = 0xFFFF
         private const val BEACON_MANUFACTURER_ID = 0xFFFE
         private const val LEGACY_PAYLOAD_BYTES = 6
-        private const val LEGACY_STATE_HASH = Int.MIN_VALUE
         const val NOTIFICATION_CHANNEL = "bluetooth_sync_service_v2"
         private const val NOTIFICATION_ID = 41_003
         private const val ACTION_SYNC_NOW = "ru.simple.mycalendar.v2.BLUETOOTH_SYNC_NOW"
@@ -591,9 +586,8 @@ class BluetoothSyncService : Service() {
         private const val PAIRING_ROUND_SECONDS = 10L
         private const val BEACON_REFRESH_SECONDS = 10L
         private const val PEER_TTL_MS = 45_000L
-        private const val INITIATOR_GRACE_MS = 8_000L
-        private const val LEGACY_DISCOVERY_GRACE_MS = 6_000L
         private const val GLOBAL_ATTEMPT_GAP_MS = 8_000L
+        private const val EXCHANGE_TIMEOUT_SECONDS = 45L
 
         fun applyEnabledState(context: Context, enabled: Boolean) {
             val intent = Intent(context, BluetoothSyncService::class.java)

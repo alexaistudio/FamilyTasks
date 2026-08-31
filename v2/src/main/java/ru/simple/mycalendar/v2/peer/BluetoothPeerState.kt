@@ -12,6 +12,8 @@ object BluetoothPeerState {
     private const val KEY_HAS_SYNCED = "has_successful_exchange"
     private const val KEY_LAST_SUCCESS = "last_successful_exchange"
     private const val KEY_MESSAGE = "status_message"
+    private const val UP_TO_DATE_MESSAGE =
+        "Телефон семьи рядом: защищённые отпечатки совпадают, обмен не нужен"
 
     fun status(context: Context): BluetoothStatus {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -36,8 +38,12 @@ object BluetoothPeerState {
     }
 
     fun markUpToDate(context: Context) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_MESSAGE, "Телефон семьи рядом: защищённые отпечатки совпадают, обмен не нужен").apply()
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val edit = prefs.edit().putString(KEY_MESSAGE, UP_TO_DATE_MESSAGE)
+        if (prefs.getString(KEY_MESSAGE, null) != UP_TO_DATE_MESSAGE) {
+            edit.putBoolean(KEY_HAS_SYNCED, true).putLong(KEY_LAST_SUCCESS, System.currentTimeMillis())
+        }
+        edit.apply()
     }
 
     fun markDifference(context: Context) {

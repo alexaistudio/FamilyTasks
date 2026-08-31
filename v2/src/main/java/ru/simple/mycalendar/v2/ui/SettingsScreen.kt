@@ -394,7 +394,7 @@ fun SettingsScreen(model: V2ViewModel) {
             )
             if (bluetoothStatus.lastSuccessfulSync > 0L) {
                 Text(
-                    "Последний защищённый обмен: ${DateFormat.getDateTimeInstance().format(Date(bluetoothStatus.lastSuccessfulSync))}",
+                    "Последняя подтверждённая синхронизация: ${DateFormat.getDateTimeInstance().format(Date(bluetoothStatus.lastSuccessfulSync))}",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

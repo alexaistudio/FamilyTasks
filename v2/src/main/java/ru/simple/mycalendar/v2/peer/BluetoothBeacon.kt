@@ -24,9 +24,9 @@ enum class BeaconRelation { FOREIGN_FAMILY, SELF, SAME_STATE, DIFFERENT_STATE }
 
 object BluetoothBeaconCodec {
     const val PAYLOAD_BYTES = 23
-    const val EPOCH_MILLIS = 30_000L
+    const val EPOCH_MILLIS = 15 * 60_000L
 
-    const val VERSION: Byte = 3
+    const val VERSION: Byte = 4
     private const val FAMILY_TAG_BYTES = 4
     private const val PEER_TAG_BYTES = 4
     private const val STATE_TAG_BYTES = 8
@@ -111,7 +111,7 @@ object BluetoothBeaconCodec {
         size: Int,
         authenticate: (ByteArray) -> ByteArray
     ): ByteArray {
-        val prefix = "familytasks/bluetooth/beacon-v3/$purpose/".toByteArray(Charsets.UTF_8)
+        val prefix = "familytasks/bluetooth/beacon-v4/$purpose/".toByteArray(Charsets.UTF_8)
         val message = ByteBuffer.allocate(prefix.size + Int.SIZE_BYTES + material.size)
             .order(ByteOrder.BIG_ENDIAN)
             .put(prefix)
@@ -165,6 +165,15 @@ object BluetoothPairingPlanner {
     fun partnerFor(localPeerId: Int, peerIds: Collection<Int>): Int? =
         pairs(peerIds).firstOrNull { it.first == localPeerId || it.second == localPeerId }
             ?.let { if (it.first == localPeerId) it.second else it.first }
+
+    fun partnerFor(local: BluetoothBeacon, peers: Collection<BluetoothBeacon>): Int? =
+        partnerFor(
+            local.pairingId,
+            peers.filter { it.epoch == local.epoch }.map(BluetoothBeacon::pairingId) + local.pairingId
+        )
+
+    fun shouldInitiate(localPeerId: Int, remotePeerId: Int): Boolean =
+        Integer.compareUnsigned(localPeerId, remotePeerId) < 0
 
     private fun score(left: Int, right: Int): ByteArray {
         val input = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)

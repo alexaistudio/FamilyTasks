@@ -2,6 +2,7 @@ package ru.simple.mycalendar.v2.peer
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -51,6 +52,29 @@ class BluetoothBeaconTest {
     }
 
     @Test
+    fun v4RejectsOldBeaconSoOlderPeerCanUseLegacyFallback() {
+        val old = BluetoothBeaconCodec.encode(
+            BluetoothBeaconCodec.create(7, 42, "phone-b", digest("state".toByteArray()), familyA)
+        ).also { it[0] = 3 }
+
+        assertNull(BluetoothBeaconCodec.decode(old))
+    }
+
+    @Test
+    fun beaconIdentityStaysStableForFifteenMinuteWindow() {
+        assertEquals(BluetoothBeaconCodec.epoch(0), BluetoothBeaconCodec.epoch(14 * 60_000L + 59_999L))
+        assertEquals(1, BluetoothBeaconCodec.epoch(15 * 60_000L))
+    }
+
+    @Test
+    fun peerIdentitySurvivesAddressRestartAndStateChangeInsideEpoch() {
+        val first = BluetoothBeaconCodec.create(7, 42, "phone-b", digest("first".toByteArray()), familyA)
+        val second = BluetoothBeaconCodec.create(7, 42, "phone-b", digest("second".toByteArray()), familyA)
+
+        assertEquals(first.pairingId, second.pairingId)
+    }
+
+    @Test
     fun plannerCreatesOnlyDisjointPairsForSevenEightAndNinePhones() {
         for (count in 7..9) {
             val ids = (1..count).map { rotatingId(it, 1) }
@@ -83,6 +107,30 @@ class BluetoothBeaconTest {
 
         assertEquals(9, states.size)
         states.values.forEach { assertEquals((1..9).toSet(), it) }
+    }
+
+    @Test
+    fun plannerIgnoresStaleIdentityFromPreviousEpoch() {
+        val state = digest("state".toByteArray())
+        val local = BluetoothBeaconCodec.create(7, 42, "phone-a", state, familyA)
+        val current = BluetoothBeaconCodec.create(8, 42, "phone-b", state, familyA)
+        val stale = BluetoothBeaconCodec.create(8, 41, "phone-b", state, familyA)
+
+        assertEquals(
+            current.pairingId,
+            BluetoothPairingPlanner.partnerFor(local, listOf(stale, current))
+        )
+    }
+
+    @Test
+    fun exactlyOnePhoneInitiatesEachPair() {
+        val left = rotatingId(1, 42)
+        val right = rotatingId(2, 42)
+
+        assertTrue(
+            BluetoothPairingPlanner.shouldInitiate(left, right) xor
+                BluetoothPairingPlanner.shouldInitiate(right, left)
+        )
     }
 
     private fun rotatingId(phone: Int, round: Int): Int = ByteBuffer.wrap(
