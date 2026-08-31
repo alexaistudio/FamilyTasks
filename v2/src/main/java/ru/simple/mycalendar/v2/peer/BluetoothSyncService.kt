@@ -36,7 +36,6 @@ import ru.simple.mycalendar.v2.sync.SyncWorker
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -74,7 +73,6 @@ class BluetoothSyncService : Service() {
     private lateinit var app: V2App
     private lateinit var preferences: UiPreferences
     private lateinit var bluetoothDeviceId: String
-    private val legacyPeerId = SecureRandom().nextInt()
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartFailure(errorCode: Int) {
@@ -277,7 +275,7 @@ class BluetoothSyncService : Service() {
                 ByteBuffer.allocate(LEGACY_PAYLOAD_BYTES)
                     .order(ByteOrder.LITTLE_ENDIAN)
                     .putShort(psm.toShort())
-                    .putInt(legacyPeerId)
+                    .putInt(beacon.pairingId)
                     .array()
             )
             .setIncludeDeviceName(false)
@@ -329,18 +327,23 @@ class BluetoothSyncService : Service() {
         val remote = record.getManufacturerSpecificData(BEACON_MANUFACTURER_ID)
             ?.let(BluetoothBeaconCodec::decode)
             ?: return
+        val local = localBeacon ?: return
         val digest = synchronized(radioLock) { localDigest?.copyOf() } ?: return
         val relation = try {
             BluetoothBeaconCodec.relation(
                 remote,
                 bluetoothDeviceId,
                 digest,
-                app.syncKeys::authenticationProof
+                app.syncKeys::authenticationProof,
+                expectedEpoch = local.epoch
             )
         } finally {
             digest.fill(0)
         }
-        if (relation == BeaconRelation.FOREIGN_FAMILY || relation == BeaconRelation.SELF) return
+        if (relation == BeaconRelation.STALE ||
+            relation == BeaconRelation.FOREIGN_FAMILY ||
+            relation == BeaconRelation.SELF
+        ) return
 
         if (relation == BeaconRelation.SAME_STATE) {
             BluetoothPeerState.markUpToDate(this)
@@ -376,7 +379,7 @@ class BluetoothSyncService : Service() {
                     app.syncKeys::authenticationProof
                 )) {
                     BeaconRelation.SAME_STATE, BeaconRelation.DIFFERENT_STATE -> true
-                    BeaconRelation.FOREIGN_FAMILY, BeaconRelation.SELF -> false
+                    BeaconRelation.STALE, BeaconRelation.FOREIGN_FAMILY, BeaconRelation.SELF -> false
                 }
             }
             if (!app.syncHealth.bluetoothInitiationAllowed(preferences, app.sync.info().configured)) return

@@ -75,6 +75,30 @@ class BluetoothBeaconTest {
     }
 
     @Test
+    fun peerIdentityRotatesBetweenEpochs() {
+        val first = BluetoothBeaconCodec.create(7, 42, "phone-b", digest("state".toByteArray()), familyA)
+        val second = BluetoothBeaconCodec.create(7, 43, "phone-b", digest("state".toByteArray()), familyA)
+
+        assertTrue(first.pairingId != second.pairingId)
+    }
+
+    @Test
+    fun rejectsAuthenticatedBeaconFromExpiredEpoch() {
+        val remote = BluetoothBeaconCodec.create(7, 41, "phone-b", digest("state".toByteArray()), familyA)
+
+        assertEquals(
+            BeaconRelation.STALE,
+            BluetoothBeaconCodec.relation(
+                remote,
+                "phone-a",
+                digest("state".toByteArray()),
+                familyA,
+                expectedEpoch = 42
+            )
+        )
+    }
+
+    @Test
     fun plannerCreatesOnlyDisjointPairsForSevenEightAndNinePhones() {
         for (count in 7..9) {
             val ids = (1..count).map { rotatingId(it, 1) }

@@ -20,7 +20,7 @@ data class BluetoothBeacon(
         get() = ByteBuffer.wrap(peerTag).order(ByteOrder.BIG_ENDIAN).int
 }
 
-enum class BeaconRelation { FOREIGN_FAMILY, SELF, SAME_STATE, DIFFERENT_STATE }
+enum class BeaconRelation { STALE, FOREIGN_FAMILY, SELF, SAME_STATE, DIFFERENT_STATE }
 
 object BluetoothBeaconCodec {
     const val PAYLOAD_BYTES = 23
@@ -52,8 +52,10 @@ object BluetoothBeaconCodec {
         remote: BluetoothBeacon,
         localDeviceId: String,
         localSnapshotDigest: ByteArray,
-        authenticate: (ByteArray) -> ByteArray
+        authenticate: (ByteArray) -> ByteArray,
+        expectedEpoch: Int? = null
     ): BeaconRelation {
+        if (expectedEpoch != null && remote.epoch != expectedEpoch) return BeaconRelation.STALE
         val expectedFamily = tag("family", remote.epoch, ByteArray(0), FAMILY_TAG_BYTES, authenticate)
         if (!secureEquals(expectedFamily, remote.familyTag)) return BeaconRelation.FOREIGN_FAMILY
 
