@@ -1,0 +1,24 @@
+package ru.simple.mycalendar.v2.data
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class SchoolVacationCalendarTest {
+    @Test
+    fun `contains regular 2026-2027 quarter vacations`() {
+        listOf(
+            "2026-10-26", "2026-11-01",
+            "2026-12-31", "2027-01-10",
+            "2027-03-27", "2027-04-04",
+            "2027-05-27", "2027-05-31"
+        ).forEach { assertTrue(SchoolVacationCalendar.contains(LocalDate.parse(it))) }
+    }
+
+    @Test
+    fun `excludes school days and additional first-grade vacation`() {
+        listOf("2026-10-25", "2026-11-02", "2027-02-15", "2027-05-26", "2027-06-01")
+            .forEach { assertFalse(SchoolVacationCalendar.contains(LocalDate.parse(it))) }
+    }
+}

@@ -16,6 +16,12 @@ class UiPreferences(context: Context) {
         prefs.edit().putFloat(KEY_TASK_FONT, value.coerceIn(6f, 10f)).apply()
     }
 
+    fun schoolVacationsEnabled(): Boolean = prefs.getBoolean(KEY_SCHOOL_VACATIONS, false)
+
+    fun setSchoolVacationsEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SCHOOL_VACATIONS, value).apply()
+    }
+
     fun syncIntervalMinutes(): Int = prefs.getInt(KEY_SYNC_INTERVAL, DEFAULT_SYNC_INTERVAL)
 
     fun setSyncIntervalMinutes(value: Int) {
@@ -70,6 +76,7 @@ class UiPreferences(context: Context) {
     companion object {
         private const val PREFS_NAME = "ui_preferences_v2"
         private const val KEY_TASK_FONT = "calendar_task_font_sp"
+        private const val KEY_SCHOOL_VACATIONS = "school_vacations_enabled"
         private const val KEY_SYNC_INTERVAL = "sync_interval_minutes"
         private const val KEY_NOTIFY_NEW_TASKS = "notify_new_synced_tasks"
         private const val KEY_SERVER_SYNC_ENABLED = "server_background_sync_enabled"

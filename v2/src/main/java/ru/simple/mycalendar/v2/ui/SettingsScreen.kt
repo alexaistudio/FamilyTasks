@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -147,6 +148,13 @@ fun SettingsScreen(model: V2ViewModel) {
         Text("Настройки", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
         SettingsCard("Вид календаря") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Включить школьные каникулы", modifier = Modifier.weight(1f))
+                Checkbox(
+                    checked = model.schoolVacationsEnabled,
+                    onCheckedChange = model::updateSchoolVacationsEnabled
+                )
+            }
             Text("Размер текста дел: ${formatFontSize(model.calendarTaskFontSp)}")
             Slider(
                 value = model.calendarTaskFontSp,

@@ -71,9 +71,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -93,6 +98,7 @@ import ru.simple.mycalendar.v2.AppScreen
 import ru.simple.mycalendar.v2.V2ViewModel
 import ru.simple.mycalendar.v2.data.DayKind
 import ru.simple.mycalendar.v2.data.ProductionCalendar
+import ru.simple.mycalendar.v2.data.SchoolVacationCalendar
 import ru.simple.mycalendar.v2.data.TaskEntity
 import ru.simple.mycalendar.v2.data.RepeatRule
 import java.time.DayOfWeek
@@ -389,6 +395,7 @@ private fun CalendarScreen(
                     onMoveTask = model::moveTask,
                     onOpenUnscheduled = model::openUnscheduled,
                     taskFontSp = model.calendarTaskFontSp,
+                    schoolVacationsEnabled = model.schoolVacationsEnabled,
                     externalDrag = externalDrag.takeIf { page == pager.currentPage },
                     onExternalTargetChange = { date, insertion ->
                         if (page == pager.currentPage) onExternalTargetChange(date, insertion)
@@ -638,6 +645,7 @@ private fun MonthGrid(
     onMoveTask: (TaskEntity, LocalDate?, Int) -> Unit,
     onOpenUnscheduled: () -> Unit,
     taskFontSp: Float,
+    schoolVacationsEnabled: Boolean,
     externalDrag: SheetTaskDrag?,
     onExternalTargetChange: (LocalDate?, Int) -> Unit,
     modifier: Modifier = Modifier
@@ -795,6 +803,7 @@ private fun MonthGrid(
                                     externalTargetIndex == row * 7 + column,
                                 draggingTaskId = dragTask?.id ?: externalDrag?.task?.id,
                                 taskFontSp = taskFontSp,
+                                schoolVacation = schoolVacationsEnabled && SchoolVacationCalendar.contains(date),
                                 onTap = { onTap(date) },
                                 modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.dp, vertical = 2.dp)
                             )
@@ -849,6 +858,7 @@ private fun DayCell(
     dragTarget: Boolean,
     draggingTaskId: String?,
     taskFontSp: Float,
+    schoolVacation: Boolean,
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -865,6 +875,7 @@ private fun DayCell(
     }
     Surface(
         modifier = modifier
+            .schoolVacationBorder(schoolVacation)
             .alpha(if (inMonth) 1f else .16f)
             .clickable(onClick = onTap),
         color = base,
@@ -916,6 +927,22 @@ private fun DayCell(
         }
         }
     }
+}
+
+private fun Modifier.schoolVacationBorder(visible: Boolean): Modifier = if (!visible) this else drawWithContent {
+    drawContent()
+    val strokeWidth = 2.dp.toPx()
+    val inset = strokeWidth / 2f
+    drawRoundRect(
+        color = Color(0xFFFFD600),
+        topLeft = Offset(inset, inset),
+        size = Size(size.width - strokeWidth, size.height - strokeWidth),
+        cornerRadius = CornerRadius(10.dp.toPx()),
+        style = Stroke(
+            width = strokeWidth,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
+        )
+    )
 }
 
 @Composable

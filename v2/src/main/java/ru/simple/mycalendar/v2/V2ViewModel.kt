@@ -67,6 +67,8 @@ class V2ViewModel(
         private set
     var calendarTaskFontSp by mutableFloatStateOf(uiPreferences.calendarTaskFontSp())
         private set
+    var schoolVacationsEnabled by mutableStateOf(uiPreferences.schoolVacationsEnabled())
+        private set
     var syncIntervalMinutes by mutableIntStateOf(uiPreferences.syncIntervalMinutes())
         private set
     var notifyAboutNewTasks by mutableStateOf(uiPreferences.notifyAboutNewTasks())
@@ -81,6 +83,11 @@ class V2ViewModel(
     fun updateCalendarTaskFontSp(value: Float) {
         calendarTaskFontSp = value.coerceIn(6f, 10f)
         uiPreferences.setCalendarTaskFontSp(calendarTaskFontSp)
+    }
+
+    fun updateSchoolVacationsEnabled(value: Boolean) {
+        schoolVacationsEnabled = value
+        uiPreferences.setSchoolVacationsEnabled(value)
     }
 
     fun updateSyncIntervalMinutes(value: Int) {
