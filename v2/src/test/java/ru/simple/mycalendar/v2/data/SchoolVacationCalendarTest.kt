@@ -9,10 +9,10 @@ class SchoolVacationCalendarTest {
     @Test
     fun `contains regular 2026-2027 quarter vacations`() {
         listOf(
-            "2026-10-26", "2026-11-01",
+            "2026-10-26", "2026-11-03",
             "2026-12-31", "2027-01-10",
             "2027-03-27", "2027-04-04",
-            "2027-05-27", "2027-05-31"
+            "2027-05-27", "2027-08-31"
         ).forEach { assertTrue(SchoolVacationCalendar.contains(LocalDate.parse(it))) }
     }
 
@@ -28,7 +28,7 @@ class SchoolVacationCalendarTest {
 
     @Test
     fun `excludes school days outside vacation ranges`() {
-        listOf("2026-10-25", "2026-11-02", "2027-02-14", "2027-02-22", "2027-05-26", "2027-06-01")
+        listOf("2026-10-25", "2026-11-04", "2027-02-14", "2027-02-22", "2027-05-26", "2027-09-01")
             .map(LocalDate::parse)
             .forEach {
                 assertFalse(SchoolVacationCalendar.contains(it))

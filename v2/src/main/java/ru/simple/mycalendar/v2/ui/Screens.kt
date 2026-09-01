@@ -86,6 +86,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
@@ -1002,6 +1003,7 @@ private fun dayOffBackground(dark: Boolean, compact: Boolean = false): Color = l
 @Composable
 private fun CalendarLegendDialog(onDismiss: () -> Unit) {
     val dark = isSystemInDarkTheme()
+    val uriHandler = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Как читать календарь") },
@@ -1025,7 +1027,7 @@ private fun CalendarLegendDialog(onDismiss: () -> Unit) {
                 CalendarLegendItem(
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .52f),
                     SCHOOL_VACATION_COLOR,
-                    "Жёлтая пунктирная рамка — школьные каникулы по четвертям."
+                    "Жёлтая пунктирная рамка — рекомендованные Минпросвещения школьные каникулы по четвертям."
                 )
                 CalendarLegendItem(
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .52f),
@@ -1037,9 +1039,35 @@ private fun CalendarLegendDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    "Переносы выходных на 2027 год предварительные до публикации постановления Правительства.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text("Официальные источники", fontWeight = FontWeight.SemiBold)
+                CalendarSourceLink("Федеральные праздники — статья 112 ТК РФ") {
+                    uriHandler.openUri("https://mintrud.gov.ru/labour/relationship/351")
+                }
+                CalendarSourceLink("Переносы выходных в 2026 году — постановление № 1466") {
+                    uriHandler.openUri("https://publication.pravo.gov.ru/document/0001202509240023")
+                }
+                CalendarSourceLink("Школьные каникулы 2026/27 — Минпросвещения России") {
+                    uriHandler.openUri("https://edu.gov.ru/press/11820/minprosvescheniya-rossii-napravilo-v-regiony-rekomendacii-po-grafiku-kanikul-v-2026-27-uchebnomu-godu/")
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Понятно") } }
+    )
+}
+
+@Composable
+private fun CalendarSourceLink(text: String, onClick: () -> Unit) {
+    Text(
+        text,
+        modifier = Modifier.clickable(onClick = onClick),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+        textDecoration = TextDecoration.Underline
     )
 }
 
