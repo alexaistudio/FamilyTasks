@@ -17,8 +17,22 @@ class SchoolVacationCalendarTest {
     }
 
     @Test
-    fun `excludes school days and additional first-grade vacation`() {
-        listOf("2026-10-25", "2026-11-02", "2027-02-15", "2027-05-26", "2027-06-01")
-            .forEach { assertFalse(SchoolVacationCalendar.contains(LocalDate.parse(it))) }
+    fun `contains recommended additional first-grade vacation`() {
+        listOf("2027-02-15", "2027-02-21")
+            .map(LocalDate::parse)
+            .forEach {
+                assertFalse(SchoolVacationCalendar.contains(it))
+                assertTrue(SchoolVacationCalendar.isRecommendedForFirstGrade(it))
+            }
+    }
+
+    @Test
+    fun `excludes school days outside vacation ranges`() {
+        listOf("2026-10-25", "2026-11-02", "2027-02-14", "2027-02-22", "2027-05-26", "2027-06-01")
+            .map(LocalDate::parse)
+            .forEach {
+                assertFalse(SchoolVacationCalendar.contains(it))
+                assertFalse(SchoolVacationCalendar.isRecommendedForFirstGrade(it))
+            }
     }
 }

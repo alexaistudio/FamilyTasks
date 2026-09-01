@@ -121,6 +121,8 @@ private const val CALENDAR_CENTER_PAGE = CALENDAR_PAGES / 2
 private const val YEAR_PAGES = 401
 private const val YEAR_CENTER_PAGE = YEAR_PAGES / 2
 private val CALENDAR_TASKS_TOP = 28.dp
+private val SCHOOL_VACATION_COLOR = Color(0xFFFFD600)
+private val FIRST_GRADE_VACATION_COLOR = Color(0xFFD66AF0)
 
 // Vertical offset of the first tray row from the tray top: 4 dp surface
 // padding + 7 dp column padding. Used only by the drag hit-testing below.
@@ -156,6 +158,7 @@ fun MyCalendarApp(model: V2ViewModel) {
     val context = LocalContext.current
     var lastBackAt by remember { mutableLongStateOf(0L) }
     var calendarOpenRequest by rememberSaveable { mutableIntStateOf(0) }
+    var showCalendarHelp by rememberSaveable { mutableStateOf(false) }
     var sheetDrag by remember { mutableStateOf<SheetTaskDrag?>(null) }
     var sheetDropTarget by remember { mutableStateOf<CalendarDropTarget?>(null) }
 
@@ -195,7 +198,7 @@ fun MyCalendarApp(model: V2ViewModel) {
                         Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
+                        Row(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -204,9 +207,27 @@ fun MyCalendarApp(model: V2ViewModel) {
                                     model.clearDateSelection()
                                     calendarOpenRequest++
                                 },
-                            contentAlignment = Alignment.CenterStart
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("FamilyTasks", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "FamilyTasks",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Box(
+                                Modifier.size(40.dp).clickable { showCalendarHelp = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    Modifier.size(24.dp).border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                        CircleShape
+                                    ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("?", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
                         }
                         TextButton(onClick = model::addGlobal) {
                             Text("+", style = MaterialTheme.typography.headlineSmall)
@@ -278,6 +299,10 @@ fun MyCalendarApp(model: V2ViewModel) {
             FloatingTaskCard(drag.task, drag.pointInRoot)
         }
     }
+    }
+
+    if (showCalendarHelp) {
+        CalendarLegendDialog { showCalendarHelp = false }
     }
 
     model.editor?.let { request ->
@@ -585,16 +610,8 @@ private fun MiniMonth(
                                     date.dayOfMonth.toString(),
                                     modifier = Modifier.background(
                                         when {
-                                            shortened -> lerp(
-                                                if (dark) Color(0xFF3A3520) else Color(0xFFFFF2B8),
-                                                Color(0xFFFFD600),
-                                                .05f
-                                            )
-                                            dayOff -> lerp(
-                                                if (dark) Color(0xFF3A2922) else Color(0xFFFFE3D2),
-                                                Color(0xFFFF7A00),
-                                                .05f
-                                            )
+                                            shortened -> shortenedDayBackground(dark, compact = true)
+                                            dayOff -> dayOffBackground(dark, compact = true)
                                             else -> Color.Transparent
                                         },
                                         RoundedCornerShape(2.dp)
@@ -812,7 +829,13 @@ private fun MonthGrid(
                                     externalTargetIndex == row * 7 + column,
                                 draggingTaskId = dragTask?.id ?: externalDrag?.task?.id,
                                 taskFontSp = taskFontSp,
-                                schoolVacation = schoolVacationsEnabled && SchoolVacationCalendar.contains(date),
+                                vacationBorderColor = when {
+                                    !schoolVacationsEnabled -> null
+                                    SchoolVacationCalendar.isRecommendedForFirstGrade(date) ->
+                                        FIRST_GRADE_VACATION_COLOR
+                                    SchoolVacationCalendar.contains(date) -> SCHOOL_VACATION_COLOR
+                                    else -> null
+                                },
                                 onTap = { onTap(date) },
                                 modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 1.dp, vertical = 2.dp)
                             )
@@ -867,7 +890,7 @@ private fun DayCell(
     dragTarget: Boolean,
     draggingTaskId: String?,
     taskFontSp: Float,
-    schoolVacation: Boolean,
+    vacationBorderColor: Color?,
     onTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -878,21 +901,13 @@ private fun DayCell(
     val isToday = date == LocalDate.now()
     val base = when {
         isToday -> if (dark) Color(0xFF202A22) else Color(0xFFF0F7F1)
-        shortened -> lerp(
-            if (dark) Color(0xFF29271C) else Color(0xFFFFFAE9),
-            Color(0xFFFFD600),
-            .05f
-        )
-        dayOff -> lerp(
-            if (dark) Color(0xFF2A211C) else Color(0xFFFFF4ED),
-            Color(0xFFFF7A00),
-            .05f
-        )
+        shortened -> shortenedDayBackground(dark)
+        dayOff -> dayOffBackground(dark)
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .52f)
     }
     Surface(
         modifier = modifier
-            .schoolVacationBorder(schoolVacation)
+            .vacationBorder(vacationBorderColor)
             .alpha(if (inMonth) 1f else .16f)
             .clickable(onClick = onTap),
         color = base,
@@ -946,12 +961,12 @@ private fun DayCell(
     }
 }
 
-private fun Modifier.schoolVacationBorder(visible: Boolean): Modifier = if (!visible) this else drawWithContent {
+private fun Modifier.vacationBorder(color: Color?): Modifier = if (color == null) this else drawWithContent {
     drawContent()
     val strokeWidth = 2.dp.toPx() / 3f
     val inset = strokeWidth / 2f
     drawRoundRect(
-        color = Color(0xFFFFD600).copy(alpha = .5f),
+        color = color.copy(alpha = .5f),
         topLeft = Offset(inset, inset),
         size = Size(size.width - strokeWidth, size.height - strokeWidth),
         cornerRadius = CornerRadius(10.dp.toPx()),
@@ -960,6 +975,87 @@ private fun Modifier.schoolVacationBorder(visible: Boolean): Modifier = if (!vis
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
         )
     )
+}
+
+private fun shortenedDayBackground(dark: Boolean, compact: Boolean = false): Color = lerp(
+    when {
+        dark && compact -> Color(0xFF3A3520)
+        dark -> Color(0xFF29271C)
+        compact -> Color(0xFFFFF2B8)
+        else -> Color(0xFFFFFAE9)
+    },
+    SCHOOL_VACATION_COLOR,
+    .05f
+)
+
+private fun dayOffBackground(dark: Boolean, compact: Boolean = false): Color = lerp(
+    when {
+        dark && compact -> Color(0xFF3A2922)
+        dark -> Color(0xFF2A211C)
+        compact -> Color(0xFFFFE3D2)
+        else -> Color(0xFFFFF4ED)
+    },
+    Color(0xFFFF7A00),
+    .05f
+)
+
+@Composable
+private fun CalendarLegendDialog(onDismiss: () -> Unit) {
+    val dark = isSystemInDarkTheme()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Как читать календарь") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CalendarLegendItem(
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .52f),
+                    text = "Нейтральный фон — обычный рабочий день."
+                )
+                CalendarLegendItem(
+                    shortenedDayBackground(dark),
+                    text = "Жёлтый фон — сокращённый предпраздничный рабочий день."
+                )
+                CalendarLegendItem(
+                    dayOffBackground(dark),
+                    text = "Оранжевый фон — праздник, выходной или перенесённый выходной."
+                )
+                CalendarLegendItem(
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .52f),
+                    SCHOOL_VACATION_COLOR,
+                    "Жёлтая пунктирная рамка — школьные каникулы по четвертям."
+                )
+                CalendarLegendItem(
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .52f),
+                    FIRST_GRADE_VACATION_COLOR,
+                    "Фиолетовая пунктирная рамка — рекомендуемые дополнительные каникулы первоклассников, 15–21 февраля 2027 года."
+                )
+                Text(
+                    "Один день может одновременно иметь цветной фон и рамку. Обе рамки включаются галочкой школьных каникул в настройках.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Понятно") } }
+    )
+}
+
+@Composable
+private fun CalendarLegendItem(background: Color, border: Color? = null, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .width(38.dp)
+                .height(28.dp)
+                .background(background, RoundedCornerShape(8.dp))
+                .vacationBorder(border)
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable

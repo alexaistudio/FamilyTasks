@@ -9,6 +9,10 @@ object SchoolVacationCalendar {
         LocalDate.parse("2027-03-27")..LocalDate.parse("2027-04-04"),
         LocalDate.parse("2027-05-27")..LocalDate.parse("2027-05-31")
     )
+    private val recommendedFirstGradeVacation =
+        LocalDate.parse("2027-02-15")..LocalDate.parse("2027-02-21")
 
     fun contains(date: LocalDate): Boolean = vacations.any { date in it }
+
+    fun isRecommendedForFirstGrade(date: LocalDate): Boolean = date in recommendedFirstGradeVacation
 }
