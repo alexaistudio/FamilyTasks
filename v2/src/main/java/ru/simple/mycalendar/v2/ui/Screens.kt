@@ -79,6 +79,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -584,8 +585,16 @@ private fun MiniMonth(
                                     date.dayOfMonth.toString(),
                                     modifier = Modifier.background(
                                         when {
-                                            shortened -> if (dark) Color(0xFF3A3520) else Color(0xFFFFF2B8)
-                                            dayOff -> if (dark) Color(0xFF3A2922) else Color(0xFFFFE3D2)
+                                            shortened -> lerp(
+                                                if (dark) Color(0xFF3A3520) else Color(0xFFFFF2B8),
+                                                Color(0xFFFFD600),
+                                                .05f
+                                            )
+                                            dayOff -> lerp(
+                                                if (dark) Color(0xFF3A2922) else Color(0xFFFFE3D2),
+                                                Color(0xFFFF7A00),
+                                                .05f
+                                            )
                                             else -> Color.Transparent
                                         },
                                         RoundedCornerShape(2.dp)
@@ -869,8 +878,16 @@ private fun DayCell(
     val isToday = date == LocalDate.now()
     val base = when {
         isToday -> if (dark) Color(0xFF202A22) else Color(0xFFF0F7F1)
-        shortened -> if (dark) Color(0xFF29271C) else Color(0xFFFFFAE9)
-        dayOff -> if (dark) Color(0xFF2A211C) else Color(0xFFFFF4ED)
+        shortened -> lerp(
+            if (dark) Color(0xFF29271C) else Color(0xFFFFFAE9),
+            Color(0xFFFFD600),
+            .05f
+        )
+        dayOff -> lerp(
+            if (dark) Color(0xFF2A211C) else Color(0xFFFFF4ED),
+            Color(0xFFFF7A00),
+            .05f
+        )
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .52f)
     }
     Surface(
@@ -931,10 +948,10 @@ private fun DayCell(
 
 private fun Modifier.schoolVacationBorder(visible: Boolean): Modifier = if (!visible) this else drawWithContent {
     drawContent()
-    val strokeWidth = 2.dp.toPx()
+    val strokeWidth = 2.dp.toPx() / 3f
     val inset = strokeWidth / 2f
     drawRoundRect(
-        color = Color(0xFFFFD600),
+        color = Color(0xFFFFD600).copy(alpha = .5f),
         topLeft = Offset(inset, inset),
         size = Size(size.width - strokeWidth, size.height - strokeWidth),
         cornerRadius = CornerRadius(10.dp.toPx()),
