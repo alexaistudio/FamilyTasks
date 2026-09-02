@@ -1,6 +1,7 @@
 package ru.simple.mycalendar.v2
 
 import android.content.Context
+import ru.simple.mycalendar.v2.data.SchoolVacationCalendar
 import ru.simple.mycalendar.v2.sync.SyncWorker
 import ru.simple.mycalendar.v2.peer.BluetoothSyncService
 import ru.simple.mycalendar.v2.update.UpdateWorker
@@ -21,6 +22,22 @@ class UiPreferences(context: Context) {
     fun setSchoolVacationsEnabled(value: Boolean) {
         prefs.edit().putBoolean(KEY_SCHOOL_VACATIONS, value).apply()
     }
+
+    fun schoolVacationRanges(): String = prefs.getString(
+        KEY_SCHOOL_VACATION_RANGES,
+        SchoolVacationCalendar.DEFAULT_VACATIONS
+    ) ?: SchoolVacationCalendar.DEFAULT_VACATIONS
+
+    fun firstGradeVacationRanges(): String = prefs.getString(
+        KEY_FIRST_GRADE_VACATION_RANGES,
+        SchoolVacationCalendar.DEFAULT_FIRST_GRADE_VACATIONS
+    ) ?: SchoolVacationCalendar.DEFAULT_FIRST_GRADE_VACATIONS
+
+    fun setSchoolVacationRanges(vacations: String, firstGradeVacations: String): Boolean =
+        prefs.edit()
+            .putString(KEY_SCHOOL_VACATION_RANGES, vacations)
+            .putString(KEY_FIRST_GRADE_VACATION_RANGES, firstGradeVacations)
+            .commit()
 
     fun syncIntervalMinutes(): Int = prefs.getInt(KEY_SYNC_INTERVAL, DEFAULT_SYNC_INTERVAL)
 
@@ -77,6 +94,8 @@ class UiPreferences(context: Context) {
         private const val PREFS_NAME = "ui_preferences_v2"
         private const val KEY_TASK_FONT = "calendar_task_font_sp"
         private const val KEY_SCHOOL_VACATIONS = "school_vacations_enabled"
+        private const val KEY_SCHOOL_VACATION_RANGES = "school_vacation_ranges"
+        private const val KEY_FIRST_GRADE_VACATION_RANGES = "first_grade_vacation_ranges"
         private const val KEY_SYNC_INTERVAL = "sync_interval_minutes"
         private const val KEY_NOTIFY_NEW_TASKS = "notify_new_synced_tasks"
         private const val KEY_SERVER_SYNC_ENABLED = "server_background_sync_enabled"

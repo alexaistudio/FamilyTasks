@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import ru.simple.mycalendar.v2.data.TaskEntity
 import ru.simple.mycalendar.v2.data.TaskRepository
 import ru.simple.mycalendar.v2.data.UserProfileEntity
+import ru.simple.mycalendar.v2.data.SchoolVacationCalendar
 import ru.simple.mycalendar.v2.sync.SyncClient
 import ru.simple.mycalendar.v2.sync.SyncInfo
 import java.time.LocalDate
@@ -69,6 +70,10 @@ class V2ViewModel(
         private set
     var schoolVacationsEnabled by mutableStateOf(uiPreferences.schoolVacationsEnabled())
         private set
+    var schoolVacationRanges by mutableStateOf(uiPreferences.schoolVacationRanges())
+        private set
+    var firstGradeVacationRanges by mutableStateOf(uiPreferences.firstGradeVacationRanges())
+        private set
     var syncIntervalMinutes by mutableIntStateOf(uiPreferences.syncIntervalMinutes())
         private set
     var notifyAboutNewTasks by mutableStateOf(uiPreferences.notifyAboutNewTasks())
@@ -88,6 +93,19 @@ class V2ViewModel(
     fun updateSchoolVacationsEnabled(value: Boolean) {
         schoolVacationsEnabled = value
         uiPreferences.setSchoolVacationsEnabled(value)
+    }
+
+    fun updateSchoolVacationRanges(vacations: String, firstGradeVacations: String): String? {
+        val cleanVacations = vacations.trim()
+        val cleanFirstGrade = firstGradeVacations.trim()
+        runCatching { SchoolVacationCalendar.parse(cleanVacations, cleanFirstGrade) }
+            .exceptionOrNull()?.let { return it.message ?: "Неверный формат дат." }
+        if (!uiPreferences.setSchoolVacationRanges(cleanVacations, cleanFirstGrade)) {
+            return "Не удалось сохранить даты."
+        }
+        schoolVacationRanges = cleanVacations
+        firstGradeVacationRanges = cleanFirstGrade
+        return null
     }
 
     fun updateSyncIntervalMinutes(value: Int) {

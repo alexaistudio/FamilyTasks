@@ -1,6 +1,7 @@
 package ru.simple.mycalendar.v2.data
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -34,5 +35,32 @@ class SchoolVacationCalendarTest {
                 assertFalse(SchoolVacationCalendar.contains(it))
                 assertFalse(SchoolVacationCalendar.isRecommendedForFirstGrade(it))
             }
+    }
+
+    @Test
+    fun `accepts custom inclusive ranges with one or two digit dates`() {
+        val schedule = SchoolVacationCalendar.parse(
+            "5.10.2026-11.10.2026\n16.11.2026-22.11.2026",
+            "1.2.2027-7.2.2027"
+        )
+
+        listOf("2026-10-05", "2026-10-11", "2026-11-16", "2026-11-22")
+            .map(LocalDate::parse)
+            .forEach { assertTrue(schedule.contains(it)) }
+        assertFalse(schedule.contains(LocalDate.parse("2026-10-12")))
+        assertTrue(schedule.isRecommendedForFirstGrade(LocalDate.parse("2027-02-07")))
+    }
+
+    @Test
+    fun `rejects invalid or reversed custom ranges`() {
+        listOf(
+            "31.2.2027-5.3.2027",
+            "11.10.2026-5.10.2026",
+            "5/10/2026-11/10/2026"
+        ).forEach { value ->
+            assertThrows(IllegalArgumentException::class.java) {
+                SchoolVacationCalendar.parse(value, "")
+            }
+        }
     }
 }

@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.simple.mycalendar.v2.peer.BluetoothPeerState
 import ru.simple.mycalendar.v2.peer.BluetoothSyncService
+import ru.simple.mycalendar.v2.data.SchoolVacationCalendar
 import ru.simple.mycalendar.v2.data.resolvedName
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
@@ -100,6 +101,7 @@ fun SettingsScreen(model: V2ViewModel) {
     var updateMessage by rememberSaveable { mutableStateOf("") }
     var updateProgressBar by rememberSaveable { mutableStateOf("") }
     var updateReady by rememberSaveable { mutableStateOf(false) }
+    var showVacationEditor by rememberSaveable { mutableStateOf(false) }
     var syncIntervalPosition by rememberSaveable(model.syncIntervalMinutes) {
         mutableFloatStateOf(syncIntervals.indexOf(model.syncIntervalMinutes).coerceAtLeast(0).toFloat())
     }
@@ -148,13 +150,6 @@ fun SettingsScreen(model: V2ViewModel) {
         Text("Настройки", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
         SettingsCard("Вид календаря") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Включить школьные каникулы", modifier = Modifier.weight(1f))
-                Checkbox(
-                    checked = model.schoolVacationsEnabled,
-                    onCheckedChange = model::updateSchoolVacationsEnabled
-                )
-            }
             Text("Размер текста дел: ${formatFontSize(model.calendarTaskFontSp)}")
             Slider(
                 value = model.calendarTaskFontSp,
@@ -175,6 +170,25 @@ fun SettingsScreen(model: V2ViewModel) {
                     )
                 )
             }
+        }
+
+        SettingsCard("Школьные каникулы") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Включить школьные каникулы", modifier = Modifier.weight(1f))
+                Checkbox(
+                    checked = model.schoolVacationsEnabled,
+                    onCheckedChange = model::updateSchoolVacationsEnabled
+                )
+            }
+            Text(
+                "По умолчанию указаны рекомендации Минпросвещения. Школа может утвердить свой график; сохранённые здесь даты не сбрасываются при обновлении приложения.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { showVacationEditor = true },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Редактировать даты") }
         }
 
         val visibleProfiles = (profiles + ru.simple.mycalendar.v2.data.UserProfileEntity(model.currentUserId))
@@ -597,9 +611,81 @@ fun SettingsScreen(model: V2ViewModel) {
         )
     }
 
+    if (showVacationEditor) {
+        SchoolVacationEditorDialog(
+            initialVacations = model.schoolVacationRanges,
+            initialFirstGradeVacations = model.firstGradeVacationRanges,
+            onDismiss = { showVacationEditor = false },
+            onSave = model::updateSchoolVacationRanges
+        )
+    }
+
     if (showKey) {
         RecoveryQrDialog(model.recoveryCode()) { showKey = false }
     }
+}
+
+@Composable
+private fun SchoolVacationEditorDialog(
+    initialVacations: String,
+    initialFirstGradeVacations: String,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> String?
+) {
+    var vacations by rememberSaveable(initialVacations) { mutableStateOf(initialVacations) }
+    var firstGradeVacations by rememberSaveable(initialFirstGradeVacations) {
+        mutableStateOf(initialFirstGradeVacations)
+    }
+    var error by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Даты школьных каникул") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Каждая непустая строка — отдельный период, обе даты включительно. Подойдут 5.10.2026 и 05.10.2026.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = vacations,
+                    onValueChange = { vacations = it.take(4_000); error = "" },
+                    label = { Text("Каникулы школы") },
+                    placeholder = { Text("5.10.2026-11.10.2026\n16.11.2026-22.11.2026") },
+                    minLines = 4,
+                    maxLines = 8,
+                    isError = error.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = firstGradeVacations,
+                    onValueChange = { firstGradeVacations = it.take(4_000); error = "" },
+                    label = { Text("Дополнительные каникулы 1 класса") },
+                    minLines = 2,
+                    maxLines = 5,
+                    isError = error.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (error.isNotBlank()) {
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick = {
+                    vacations = SchoolVacationCalendar.DEFAULT_VACATIONS
+                    firstGradeVacations = SchoolVacationCalendar.DEFAULT_FIRST_GRADE_VACATIONS
+                    error = ""
+                }) { Text("Вернуть рекомендации Минпросвещения") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        confirmButton = {
+            TextButton(onClick = {
+                error = onSave(vacations, firstGradeVacations).orEmpty()
+                if (error.isEmpty()) onDismiss()
+            }) { Text("Сохранить") }
+        }
+    )
 }
 
 @Composable

@@ -423,6 +423,8 @@ private fun CalendarScreen(
                     onOpenUnscheduled = model::openUnscheduled,
                     taskFontSp = model.calendarTaskFontSp,
                     schoolVacationsEnabled = model.schoolVacationsEnabled,
+                    schoolVacationRanges = model.schoolVacationRanges,
+                    firstGradeVacationRanges = model.firstGradeVacationRanges,
                     externalDrag = externalDrag.takeIf { page == pager.currentPage },
                     onExternalTargetChange = { date, insertion ->
                         if (page == pager.currentPage) onExternalTargetChange(date, insertion)
@@ -673,6 +675,8 @@ private fun MonthGrid(
     onOpenUnscheduled: () -> Unit,
     taskFontSp: Float,
     schoolVacationsEnabled: Boolean,
+    schoolVacationRanges: String,
+    firstGradeVacationRanges: String,
     externalDrag: SheetTaskDrag?,
     onExternalTargetChange: (LocalDate?, Int) -> Unit,
     modifier: Modifier = Modifier
@@ -688,6 +692,15 @@ private fun MonthGrid(
     var dragPoint by remember { mutableStateOf<Offset?>(null) }
     var rootBounds by remember { mutableStateOf<Rect?>(null) }
     val unscheduled = remember(tasks) { tasks.filter { it.isUnscheduled() } }
+    val vacationSchedule = remember(schoolVacationRanges, firstGradeVacationRanges) {
+        runCatching { SchoolVacationCalendar.parse(schoolVacationRanges, firstGradeVacationRanges) }
+            .getOrElse {
+                SchoolVacationCalendar.parse(
+                    SchoolVacationCalendar.DEFAULT_VACATIONS,
+                    SchoolVacationCalendar.DEFAULT_FIRST_GRADE_VACATIONS
+                )
+            }
+    }
     val density = LocalDensity.current
     val trayHeightPx = with(density) { unscheduledTrayHeight(taskFontSp).toPx() }
     val tasksTopPx = with(density) { CALENDAR_TASKS_TOP.toPx() }
@@ -832,9 +845,9 @@ private fun MonthGrid(
                                 taskFontSp = taskFontSp,
                                 vacationBorderColor = when {
                                     !schoolVacationsEnabled -> null
-                                    SchoolVacationCalendar.isRecommendedForFirstGrade(date) ->
+                                    vacationSchedule.isRecommendedForFirstGrade(date) ->
                                         FIRST_GRADE_VACATION_COLOR
-                                    SchoolVacationCalendar.contains(date) -> SCHOOL_VACATION_COLOR
+                                    vacationSchedule.contains(date) -> SCHOOL_VACATION_COLOR
                                     else -> null
                                 },
                                 onTap = { onTap(date) },
@@ -1027,15 +1040,20 @@ private fun CalendarLegendDialog(onDismiss: () -> Unit) {
                 CalendarLegendItem(
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .52f),
                     SCHOOL_VACATION_COLOR,
-                    "Жёлтая пунктирная рамка — рекомендованные Минпросвещения школьные каникулы по четвертям."
+                    "Жёлтая пунктирная рамка — каникулы школы. По умолчанию используются рекомендации Минпросвещения."
                 )
                 CalendarLegendItem(
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .52f),
                     FIRST_GRADE_VACATION_COLOR,
-                    "Фиолетовая пунктирная рамка — рекомендуемые дополнительные каникулы первоклассников, 15–21 февраля 2027 года."
+                    "Фиолетовая пунктирная рамка — дополнительные каникулы первоклассников."
                 )
                 Text(
                     "Один день может одновременно иметь цветной фон и рамку. Обе рамки включаются галочкой школьных каникул в настройках.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Школа может утвердить собственный график. Оба списка дат редактируются в настройках календаря.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
