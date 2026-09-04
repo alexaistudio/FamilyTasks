@@ -319,7 +319,7 @@ fun TaskEditorDialog(
                                     )
                                 }
                             }
-                            Text("Показывать будущие дела", style = MaterialTheme.typography.labelMedium)
+                            Text("Показывать повторы вперёд", style = MaterialTheme.typography.labelMedium)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 RepeatPreviewRange.entries.forEach { range ->
                                     FilterChip(

@@ -7,6 +7,19 @@ import java.time.LocalDate
 
 class RepeatPreviewTest {
     @Test
+    fun allPreviewRangesEndOnConfiguredDate() {
+        val start = LocalDate.of(2026, 9, 1)
+
+        assertEquals(LocalDate.of(2026, 9, 8), RepeatPreviewRange.WEEK.endDate(start))
+        assertEquals(LocalDate.of(2026, 9, 15), RepeatPreviewRange.TWO_WEEKS.endDate(start))
+        assertEquals(LocalDate.of(2026, 9, 22), RepeatPreviewRange.THREE_WEEKS.endDate(start))
+        assertEquals(LocalDate.of(2026, 10, 1), RepeatPreviewRange.MONTH.endDate(start))
+        assertEquals(LocalDate.of(2026, 11, 1), RepeatPreviewRange.TWO_MONTHS.endDate(start))
+        assertEquals(LocalDate.of(2026, 12, 1), RepeatPreviewRange.THREE_MONTHS.endDate(start))
+        assertEquals(LocalDate.of(2027, 9, 1), RepeatPreviewRange.YEAR.endDate(start))
+    }
+
+    @Test
     fun weeklyTaskProjectsGhostsWithoutCopyingCompletedHistory() {
         val completed = TaskEntity(
             id = "completed",
