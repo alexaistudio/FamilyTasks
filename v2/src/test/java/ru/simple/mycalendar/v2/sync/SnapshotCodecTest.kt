@@ -2,6 +2,7 @@ package ru.simple.mycalendar.v2.sync
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.json.JSONObject
 import ru.simple.mycalendar.v2.data.PurgeEntity
 import ru.simple.mycalendar.v2.data.TaskEntity
 import ru.simple.mycalendar.v2.data.UserProfileEntity
@@ -14,6 +15,7 @@ class SnapshotCodecTest {
                 id = "id", seriesId = "series", title = "Деревня", note = "Пять дней",
                 localDate = "2026-08-08", timeMinutes = 845, important = true,
                 color = 0xFF3F6FE5, repeatRule = "weekly", repeatAnchor = "2026-08-08",
+                repeatPreviewRange = "year",
                 reminderMinutesBefore = 30, notifyAtStart = false, reminderSound = "loud",
                 notifyAllUsers = false, notifyUserIds = "user-a;user-b",
                 revisionVector = "phone-a=5",
@@ -33,5 +35,16 @@ class SnapshotCodecTest {
         )
         val restored = SnapshotCodec.decode(SnapshotCodec.encode(original))
         assertEquals(original, restored)
+    }
+
+    @Test
+    fun olderSnapshotDefaultsRepeatPreviewToOneMonth() {
+        val task = TaskEntity(title = "Футбол", localDate = "2026-09-01", repeatRule = "weekly")
+        val root = JSONObject(SnapshotCodec.encode(SyncSnapshot(listOf(task), emptyList())).toString(Charsets.UTF_8))
+        root.getJSONArray("tasks").getJSONObject(0).remove("repeatPreviewRange")
+
+        val restored = SnapshotCodec.decode(root.toString().toByteArray()).tasks.single()
+
+        assertEquals("month", restored.repeatPreviewRange)
     }
 }

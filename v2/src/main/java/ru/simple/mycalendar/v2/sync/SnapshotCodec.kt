@@ -49,6 +49,7 @@ object SnapshotCodec {
         .put("color", task.color)
         .put("repeatRule", task.repeatRule)
         .put("repeatAnchor", task.repeatAnchor)
+        .put("repeatPreviewRange", task.repeatPreviewRange)
         .put("reminderMinutesBefore", task.reminderMinutesBefore)
         .put("notifyAtStart", task.notifyAtStart)
         .put("reminderSound", task.reminderSound)
@@ -72,6 +73,7 @@ object SnapshotCodec {
         color = json.nullableLong("color"),
         repeatRule = json.nullableString("repeatRule"),
         repeatAnchor = json.nullableString("repeatAnchor"),
+        repeatPreviewRange = json.optString("repeatPreviewRange", "month"),
         reminderMinutesBefore = json.nullableInt("reminderMinutesBefore"),
         notifyAtStart = json.optBoolean("notifyAtStart", true),
         reminderSound = json.optString("reminderSound", "normal"),

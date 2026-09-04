@@ -214,6 +214,7 @@ class V2ViewModel(
         important: Boolean,
         color: Long?,
         repeatRule: String?,
+        repeatPreviewRange: String,
         reminderMinutesBefore: Int?,
         notifyAtStart: Boolean,
         reminderSound: String,
@@ -233,7 +234,7 @@ class V2ViewModel(
                     )
                 } else {
                     repository.addToDates(
-                        dates, title, note, timeMinutes, important, color, repeatRule,
+                        dates, title, note, timeMinutes, important, color, repeatRule, repeatPreviewRange,
                         reminderMinutesBefore, notifyAtStart, reminderSound,
                         notifyAllUsers, notifyUserIds
                     )
@@ -249,6 +250,7 @@ class V2ViewModel(
                     title = title.trim(), note = note.trim(), localDate = date?.toString().orEmpty(),
                     timeMinutes = timeMinutes, important = important, color = color,
                     repeatRule = repeatRule,
+                    repeatPreviewRange = repeatPreviewRange,
                     reminderMinutesBefore = reminderMinutesBefore,
                     notifyAtStart = notifyAtStart,
                     reminderSound = reminderSound,

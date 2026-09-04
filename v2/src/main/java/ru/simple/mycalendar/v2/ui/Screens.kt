@@ -103,6 +103,8 @@ import ru.simple.mycalendar.v2.data.ProductionCalendar
 import ru.simple.mycalendar.v2.data.SchoolVacationCalendar
 import ru.simple.mycalendar.v2.data.TaskEntity
 import ru.simple.mycalendar.v2.data.RepeatRule
+import ru.simple.mycalendar.v2.data.isRepeatPreview
+import ru.simple.mycalendar.v2.data.repeatPreviews
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -154,6 +156,7 @@ internal fun shouldDismissDaySheet(
 @Composable
 fun MyCalendarApp(model: V2ViewModel) {
     val active by model.activeTasks.collectAsStateWithLifecycle()
+    val calendarTasks = remember(active) { active + repeatPreviews(active) }
     val trash by model.trashTasks.collectAsStateWithLifecycle()
     val profiles by model.profiles.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -248,7 +251,7 @@ fun MyCalendarApp(model: V2ViewModel) {
                 when (model.screen) {
                     AppScreen.CALENDAR -> CalendarScreen(
                         model = model,
-                        tasks = active,
+                        tasks = calendarTasks,
                         openRequest = calendarOpenRequest,
                         externalDrag = sheetDrag,
                         onExternalTargetChange = { date, insertion ->
@@ -265,7 +268,7 @@ fun MyCalendarApp(model: V2ViewModel) {
         if (sheetDate != null || model.unscheduledSheet) {
             DaySheet(
                 date = sheetDate,
-                tasks = active.filter { task ->
+                tasks = calendarTasks.filter { task ->
                     if (sheetDate == null) task.isUnscheduled() else task.localDate == sheetDate.toString()
                 },
                 dragging = sheetDrag != null,
@@ -312,10 +315,10 @@ fun MyCalendarApp(model: V2ViewModel) {
             profiles = profiles,
             currentUserId = model.currentUserId,
             onDismiss = model::closeEditor,
-            onSave = { title, note, date, time, important, color, repeatRule, before, atStart, sound,
+            onSave = { title, note, date, time, important, color, repeatRule, previewRange, before, atStart, sound,
                 notifyAll, notifyUsers ->
                 model.saveEditor(
-                    request, title, note, date, time, important, color, repeatRule, before,
+                    request, title, note, date, time, important, color, repeatRule, previewRange, before,
                     atStart, sound, notifyAll, notifyUsers
                 )
             },
@@ -685,6 +688,7 @@ private fun MonthGrid(
     val firstCell = first.minusDays((first.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong())
     val dates = remember(month) { List(42) { firstCell.plusDays(it.toLong()) } }
     val byDay = remember(tasks) { tasks.groupBy { it.localDate } }
+    val actualByDay = remember(tasks) { tasks.filterNot { it.isRepeatPreview() }.groupBy { it.localDate } }
     var dragTask by remember { mutableStateOf<TaskEntity?>(null) }
     var dragTargetDate by remember { mutableStateOf<Int?>(null) }
     var dragTargetUnscheduled by remember { mutableStateOf(false) }
@@ -726,7 +730,7 @@ private fun MonthGrid(
             val cellHeight = gridHeight / 6f
             val withinCell = localY - floor(localY / cellHeight) * cellHeight
             floor((withinCell - tasksTopPx) / taskSlotPx).toInt()
-                .coerceIn(0, byDay[dates[index].toString()].orEmpty().size)
+                .coerceIn(0, actualByDay[dates[index].toString()].orEmpty().size)
         }
     } ?: 0
 
@@ -758,7 +762,8 @@ private fun MonthGrid(
                     val withinCell = pointY - floor(pointY / cellHeight) * cellHeight
                     val capacity = floor((cellHeight - tasksTop) / taskSlot).toInt().coerceIn(0, 4)
                     val taskIndex = floor((withinCell - tasksTop) / taskSlot).toInt()
-                    return byDay[dates[cellIndex].toString()].orEmpty().take(capacity).getOrNull(taskIndex)
+                    return byDay[dates[cellIndex].toString()].orEmpty().take(capacity)
+                        .getOrNull(taskIndex)?.takeUnless { it.isRepeatPreview() }
                 }
                 fun unscheduledTaskAt(pointY: Float): TaskEntity? {
                     if (selected.isNotEmpty() || pointY < gridHeight()) return null
@@ -769,7 +774,7 @@ private fun MonthGrid(
                     val cellHeight = gridHeight() / 6f
                     val withinCell = pointY - floor(pointY / cellHeight) * cellHeight
                     val index = floor((withinCell - tasksTop) / taskSlot).toInt()
-                    return index.coerceIn(0, byDay[dates[cellIndex].toString()].orEmpty().size)
+                    return index.coerceIn(0, actualByDay[dates[cellIndex].toString()].orEmpty().size)
                 }
                 fun updateDragTarget(point: Offset) {
                     val index = indexAt(point.x, point.y)
@@ -1048,6 +1053,11 @@ private fun CalendarLegendDialog(onDismiss: () -> Unit) {
                     "Фиолетовая пунктирная рамка — дополнительные каникулы первоклассников."
                 )
                 Text(
+                    "Серое ↻ дело — будущий повтор. Оно недоступно до выполнения предыдущего дела и не хранится отдельной копией.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
                     "Один день может одновременно иметь цветной фон и рамку. Обе рамки включаются галочкой школьных каникул в настройках.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1111,6 +1121,7 @@ private fun CalendarTaskLine(
     dragging: Boolean = false,
     fontSizeSp: Float = 9f
 ) {
+    val preview = task.isRepeatPreview()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -1130,7 +1141,11 @@ private fun CalendarTaskLine(
             overflow = TextOverflow.Ellipsis,
             fontSize = fontSizeSp.sp,
             lineHeight = (fontSizeSp + 1f).sp,
-            color = if (task.isOverdue()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            color = when {
+                preview -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f)
+                task.isOverdue() -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.onSurface
+            },
             textDecoration = if (task.completedAt != null) TextDecoration.LineThrough else TextDecoration.None
         )
     }
@@ -1340,27 +1355,34 @@ private fun CompactDayTask(
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit
 ) {
+    val preview = task.isRepeatPreview()
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Row(
         Modifier
             .fillMaxWidth()
             .height(54.dp)
             .onGloballyPositioned { coordinates = it }
-            .pointerInput(task.id) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { onLongPress() },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        coordinates?.localToRoot(change.position)?.let(onDragMove)
-                    },
-                    onDragEnd = onDragEnd,
-                    onDragCancel = onDragEnd
-                )
+            .pointerInput(task.id, preview) {
+                if (!preview) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { onLongPress() },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            coordinates?.localToRoot(change.position)?.let(onDragMove)
+                        },
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragEnd
+                    )
+                }
             }
-            .clickable(onClick = if (selectionMode) onSelect else onEdit),
+            .clickable(enabled = !preview, onClick = if (selectionMode) onSelect else onEdit),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (selectionMode) {
+        if (preview) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                Text("○", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f))
+            }
+        } else if (selectionMode) {
             Box(
                 Modifier.size(28.dp).border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
                     .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
@@ -1383,9 +1405,15 @@ private fun CompactDayTask(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textDecoration = if (task.completedAt != null) TextDecoration.LineThrough else null,
-            color = if (task.isOverdue()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+            color = when {
+                preview -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f)
+                task.isOverdue() -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.onSurface
+            }
         )
-        Text("✎", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.primary)
+        if (!preview) {
+            Text("✎", modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.primary)
+        }
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }

@@ -46,6 +46,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ru.simple.mycalendar.v2.EditorRequest
 import ru.simple.mycalendar.v2.data.RepeatRule
+import ru.simple.mycalendar.v2.data.RepeatPreviewRange
 import ru.simple.mycalendar.v2.data.TaskEntity
 import ru.simple.mycalendar.v2.data.UserProfileEntity
 import ru.simple.mycalendar.v2.data.resolvedName
@@ -72,7 +73,7 @@ fun TaskEditorDialog(
     currentUserId: String,
     onDismiss: () -> Unit,
     onSave: (
-        String, String, LocalDate?, Int?, Boolean, Long?, String?, Int?, Boolean, String, Boolean, Set<String>
+        String, String, LocalDate?, Int?, Boolean, Long?, String?, String, Int?, Boolean, String, Boolean, Set<String>
     ) -> Unit,
     onDelete: (() -> Unit)?,
     onRepeatToday: (() -> Unit)?
@@ -91,6 +92,9 @@ fun TaskEditorDialog(
     var color by rememberSaveable(request.key) { mutableStateOf(existing?.color) }
     var hasDate by rememberSaveable(request.key) { mutableStateOf(initiallyScheduled) }
     var repeatRule by rememberSaveable(request.key) { mutableStateOf(existing?.repeatRule) }
+    var repeatPreviewRange by rememberSaveable(request.key) {
+        mutableStateOf(existing?.repeatPreviewRange ?: RepeatPreviewRange.MONTH.value)
+    }
     var reminderMinutesBefore by rememberSaveable(request.key) {
         mutableStateOf(existing?.reminderMinutesBefore)
     }
@@ -315,6 +319,21 @@ fun TaskEditorDialog(
                                     )
                                 }
                             }
+                            Text("Показывать будущие дела", style = MaterialTheme.typography.labelMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                RepeatPreviewRange.entries.forEach { range ->
+                                    FilterChip(
+                                        selected = repeatPreviewRange == range.value,
+                                        onClick = { repeatPreviewRange = range.value },
+                                        label = { Text(range.title) }
+                                    )
+                                }
+                            }
+                            Text(
+                                "Будущие повторы видны серыми и активируются по одному после выполнения текущего дела.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
 
@@ -354,6 +373,7 @@ fun TaskEditorDialog(
                             onSave(
                                 title, note, date.takeIf { hasDate }, timeMinutes, important, color,
                                 repeatRule,
+                                repeatPreviewRange,
                                 reminderMinutesBefore.takeIf { timeMinutes != null },
                                 notifyAtStart && timeMinutes != null,
                                 reminderSound,

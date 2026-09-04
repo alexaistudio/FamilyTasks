@@ -22,6 +22,7 @@ data class TaskEntity(
     val color: Long? = null,
     val repeatRule: String? = null,
     val repeatAnchor: String? = null,
+    val repeatPreviewRange: String = RepeatPreviewRange.MONTH.value,
     val reminderMinutesBefore: Int? = 15,
     val notifyAtStart: Boolean = true,
     val reminderSound: String = "normal",
@@ -59,6 +60,56 @@ enum class RepeatRule(val value: String, val title: String) {
     companion object {
         fun from(value: String?): RepeatRule? = entries.firstOrNull { it.value == value }
     }
+}
+
+enum class RepeatPreviewRange(val value: String, val title: String) {
+    TWO_WEEKS("two_weeks", "2 недели"),
+    MONTH("month", "1 месяц"),
+    YEAR("year", "1 год");
+
+    fun endDate(from: LocalDate): LocalDate = when (this) {
+        TWO_WEEKS -> from.plusWeeks(2)
+        MONTH -> from.plusMonths(1)
+        YEAR -> from.plusYears(1)
+    }
+
+    companion object {
+        fun from(value: String?): RepeatPreviewRange = entries.firstOrNull { it.value == value } ?: MONTH
+    }
+}
+
+private const val REPEAT_PREVIEW_ID_PREFIX = "repeat-preview:"
+
+fun TaskEntity.isRepeatPreview(): Boolean = id.startsWith(REPEAT_PREVIEW_ID_PREFIX)
+
+fun repeatPreviews(tasks: List<TaskEntity>, today: LocalDate = LocalDate.now()): List<TaskEntity> {
+    val activeSeries = tasks
+        .filter { it.deletedAt == null && it.completedAt == null && it.repeatRule != null && !it.isUnscheduled() }
+        .groupBy { it.seriesId ?: it.id }
+        .values
+        .mapNotNull { series -> series.maxWithOrNull(compareBy<TaskEntity> { it.localDate }.thenBy { it.updatedAt }) }
+
+    return activeSeries.flatMap { source ->
+        val sourceDate = source.dateOrNull() ?: return@flatMap emptyList()
+        val end = RepeatPreviewRange.from(source.repeatPreviewRange).endDate(maxOf(sourceDate, today))
+        val result = mutableListOf<TaskEntity>()
+        var cursor = source
+        while (true) {
+            val nextDate = cursor.nextOccurrenceDate() ?: break
+            if (nextDate.isAfter(end)) break
+            if (!nextDate.isBefore(today)) {
+                result += source.copy(
+                    id = "$REPEAT_PREVIEW_ID_PREFIX${source.id}:$nextDate",
+                    localDate = nextDate.toString(),
+                    color = null,
+                    completedAt = null,
+                    deletedAt = null
+                )
+            }
+            cursor = cursor.copy(localDate = nextDate.toString())
+        }
+        result
+    }.sortedWith(compareBy<TaskEntity> { it.localDate }.thenBy { it.orderKey })
 }
 
 fun TaskEntity.nextOccurrenceDate(): LocalDate? {
