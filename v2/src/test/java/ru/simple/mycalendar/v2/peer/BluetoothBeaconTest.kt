@@ -5,8 +5,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class BluetoothBeaconTest {
     private val familyA: (ByteArray) -> ByteArray = { input -> digest(byteArrayOf(1) + input) }
@@ -25,7 +31,36 @@ class BluetoothBeaconTest {
         assertArrayEquals(original.familyTag, restored.familyTag)
         assertArrayEquals(original.peerTag, restored.peerTag)
         assertArrayEquals(original.stateTag, restored.stateTag)
+        assertEquals(BluetoothBeaconCodec.TRANSPORT_VERSION, restored.transportVersion)
         assertTrue(!encoded.toString(Charsets.UTF_8).contains("task title"))
+    }
+
+    @Test
+    fun previousBeaconDefaultsToTransportV2() {
+        val current = BluetoothBeaconCodec.encode(
+            BluetoothBeaconCodec.create(7, 42, "phone-b", digest("state".toByteArray()), familyA)
+        )
+        val previous = requireNotNull(BluetoothBeaconCodec.decode(current.copyOf(current.size - 1)))
+
+        assertEquals(2, previous.transportVersion)
+    }
+
+    @Test
+    fun transportV3WaitsForClientReceiptBeforeServerCompletes() {
+        val clientInput = PipedInputStream()
+        val serverOutput = PipedOutputStream(clientInput)
+        val serverInput = PipedInputStream()
+        val clientOutput = PipedOutputStream(serverInput)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val server = executor.submit {
+                BluetoothExchangeCompletion.server(DataInputStream(serverInput), DataOutputStream(serverOutput))
+            }
+            BluetoothExchangeCompletion.client(DataInputStream(clientInput), DataOutputStream(clientOutput))
+            server.get(2, TimeUnit.SECONDS)
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     @Test

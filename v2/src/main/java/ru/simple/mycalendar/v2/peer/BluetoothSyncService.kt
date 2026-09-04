@@ -415,13 +415,21 @@ class BluetoothSyncService : Service() {
     @SuppressLint("MissingPermission", "NewApi")
     private fun queueOutgoing(peer: SeenPeer, now: Long): Boolean {
         val key = PeerKey(peer.beacon.epoch, peer.beacon.pairingId)
-        return queueOutgoing(peer.result, peer.beacon.psm, key, peer.beacon.stateTag.contentHashCode(), now)
+        return queueOutgoing(
+            peer.result,
+            peer.beacon.psm,
+            peer.beacon.transportVersion,
+            key,
+            peer.beacon.stateTag.contentHashCode(),
+            now
+        )
     }
 
     @SuppressLint("MissingPermission", "NewApi")
     private fun queueOutgoing(
         result: ScanResult,
         psm: Int,
+        transportVersion: Int,
         key: PeerKey,
         stateHash: Int,
         now: Long
@@ -445,7 +453,7 @@ class BluetoothSyncService : Service() {
                 attempts[key] = AttemptState(now, stateHash, attempt?.failures ?: 0)
                 socket.connect()
                 connected = true
-                protocol.exchangeAsClient(socket)
+                protocol.exchangeAsClient(socket, transportVersion)
                 attempts[key] = AttemptState(SystemClock.elapsedRealtime(), stateHash, 0)
                 success = true
             } catch (error: Exception) {

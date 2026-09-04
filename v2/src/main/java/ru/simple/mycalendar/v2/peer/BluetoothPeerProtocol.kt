@@ -35,12 +35,13 @@ class BluetoothPeerProtocol(
      * fully merged database state; later pairwise rounds relay that union.
      */
     @Synchronized
-    fun exchangeAsClient(socket: BluetoothSocket) {
+    fun exchangeAsClient(socket: BluetoothSocket, transportVersion: Int) {
         socket.use {
             val input = DataInputStream(it.inputStream.buffered())
             val output = DataOutputStream(it.outputStream.buffered())
             val clientNonce = randomNonce()
-            output.write(MAGIC)
+            val confirmedDelivery = transportVersion >= 3
+            output.write(if (confirmedDelivery) MAGIC_V3 else MAGIC_V2)
             output.write(clientNonce)
             output.flush()
 
@@ -70,6 +71,7 @@ class BluetoothPeerProtocol(
                 localState.fill(0)
                 remoteState.fill(0)
             }
+            if (confirmedDelivery) BluetoothExchangeCompletion.client(input, output)
             markSuccessfulExchange()
         }
     }
@@ -79,8 +81,9 @@ class BluetoothPeerProtocol(
         socket.use {
             val input = DataInputStream(it.inputStream.buffered())
             val output = DataOutputStream(it.outputStream.buffered())
-            val magic = ByteArray(MAGIC.size).also(input::readFully)
-            require(magic.contentEquals(MAGIC)) { "Чужой Bluetooth-протокол" }
+            val magic = ByteArray(MAGIC_V2.size).also(input::readFully)
+            val confirmedDelivery = magic.contentEquals(MAGIC_V3)
+            require(confirmedDelivery || magic.contentEquals(MAGIC_V2)) { "Чужой Bluetooth-протокол" }
             val clientNonce = ByteArray(NONCE_BYTES).also(input::readFully)
             val serverNonce = randomNonce()
             output.write(serverNonce)
@@ -108,6 +111,7 @@ class BluetoothPeerProtocol(
                 localState.fill(0)
                 remoteState.fill(0)
             }
+            if (confirmedDelivery) BluetoothExchangeCompletion.server(input, output)
             markSuccessfulExchange()
         }
     }
@@ -250,9 +254,31 @@ class BluetoothPeerProtocol(
     }
 
     companion object {
-        private val MAGIC = "MCBT2".toByteArray()
+        private val MAGIC_V2 = "MCBT2".toByteArray()
+        private val MAGIC_V3 = "MCBT3".toByteArray()
         private const val NONCE_BYTES = 32
         private const val PROOF_BYTES = 32
         private const val MAX_PACKET_BYTES = 12 * 1024 * 1024
     }
+}
+
+internal object BluetoothExchangeCompletion {
+    fun client(input: DataInputStream, output: DataOutputStream) {
+        output.writeByte(CLIENT_RECEIVED)
+        output.flush()
+        require(input.readUnsignedByte() == SERVER_CONFIRMED) { "Bluetooth-подтверждение сервера повреждено" }
+        output.writeByte(CLIENT_CONFIRMED)
+        output.flush()
+    }
+
+    fun server(input: DataInputStream, output: DataOutputStream) {
+        require(input.readUnsignedByte() == CLIENT_RECEIVED) { "Bluetooth-подтверждение клиента повреждено" }
+        output.writeByte(SERVER_CONFIRMED)
+        output.flush()
+        require(input.readUnsignedByte() == CLIENT_CONFIRMED) { "Bluetooth-завершение клиента повреждено" }
+    }
+
+    private const val CLIENT_RECEIVED = 0x43
+    private const val SERVER_CONFIRMED = 0x53
+    private const val CLIENT_CONFIRMED = 0x41
 }

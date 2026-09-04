@@ -14,7 +14,8 @@ data class BluetoothBeacon(
     val epoch: Int,
     val familyTag: ByteArray,
     val peerTag: ByteArray,
-    val stateTag: ByteArray
+    val stateTag: ByteArray,
+    val transportVersion: Int
 ) {
     val pairingId: Int
         get() = ByteBuffer.wrap(peerTag).order(ByteOrder.BIG_ENDIAN).int
@@ -23,10 +24,12 @@ data class BluetoothBeacon(
 enum class BeaconRelation { STALE, FOREIGN_FAMILY, SELF, SAME_STATE, DIFFERENT_STATE }
 
 object BluetoothBeaconCodec {
-    const val PAYLOAD_BYTES = 23
+    const val PAYLOAD_BYTES = 24
     const val EPOCH_MILLIS = 15 * 60_000L
+    const val TRANSPORT_VERSION = 3
 
     const val VERSION: Byte = 4
+    private const val V4_PAYLOAD_BYTES = 23
     private const val FAMILY_TAG_BYTES = 4
     private const val PEER_TAG_BYTES = 4
     private const val STATE_TAG_BYTES = 8
@@ -45,7 +48,8 @@ object BluetoothBeaconCodec {
         epoch = epoch,
         familyTag = tag("family", epoch, ByteArray(0), FAMILY_TAG_BYTES, authenticate),
         peerTag = tag("peer", epoch, deviceId.toByteArray(Charsets.UTF_8), PEER_TAG_BYTES, authenticate),
-        stateTag = tag("state", epoch, snapshotDigest, STATE_TAG_BYTES, authenticate)
+        stateTag = tag("state", epoch, snapshotDigest, STATE_TAG_BYTES, authenticate),
+        transportVersion = TRANSPORT_VERSION
     )
 
     fun relation(
@@ -88,11 +92,12 @@ object BluetoothBeaconCodec {
             .put(value.familyTag)
             .put(value.peerTag)
             .put(value.stateTag)
+            .put(value.transportVersion.toByte())
             .array()
     }
 
     fun decode(bytes: ByteArray): BluetoothBeacon? {
-        if (bytes.size < PAYLOAD_BYTES) return null
+        if (bytes.size < V4_PAYLOAD_BYTES) return null
         val input = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
         if (input.get() != VERSION) return null
         val psm = input.short.toInt() and 0xffff
@@ -102,7 +107,8 @@ object BluetoothBeaconCodec {
             epoch = input.int,
             familyTag = ByteArray(FAMILY_TAG_BYTES).also(input::get),
             peerTag = ByteArray(PEER_TAG_BYTES).also(input::get),
-            stateTag = ByteArray(STATE_TAG_BYTES).also(input::get)
+            stateTag = ByteArray(STATE_TAG_BYTES).also(input::get),
+            transportVersion = if (input.hasRemaining()) input.get().toInt() and 0xff else 2
         )
     }
 
