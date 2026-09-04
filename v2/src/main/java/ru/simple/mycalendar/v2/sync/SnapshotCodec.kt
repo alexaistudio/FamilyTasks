@@ -5,6 +5,7 @@ import org.json.JSONObject
 import ru.simple.mycalendar.v2.data.PurgeEntity
 import ru.simple.mycalendar.v2.data.TaskEntity
 import ru.simple.mycalendar.v2.data.UserProfileEntity
+import java.security.MessageDigest
 
 data class SyncSnapshot(
     val tasks: List<TaskEntity>,
@@ -12,10 +13,28 @@ data class SyncSnapshot(
     val profiles: List<UserProfileEntity> = emptyList()
 )
 
+object SnapshotStateFingerprint {
+    fun digest(snapshot: SyncSnapshot): ByteArray {
+        val compatiblePayload = SnapshotCodec.encodeBluetoothState(snapshot)
+        return try {
+            MessageDigest.getInstance("SHA-256").digest(compatiblePayload)
+        } finally {
+            compatiblePayload.fill(0)
+        }
+    }
+}
+
 object SnapshotCodec {
-    fun encode(snapshot: SyncSnapshot): ByteArray {
+    fun encode(snapshot: SyncSnapshot): ByteArray = encode(snapshot, includeRepeatPreviewRange = true)
+
+    internal fun encodeBluetoothState(snapshot: SyncSnapshot): ByteArray =
+        encode(snapshot, includeRepeatPreviewRange = false)
+
+    private fun encode(snapshot: SyncSnapshot, includeRepeatPreviewRange: Boolean): ByteArray {
         val root = JSONObject().put("version", 1)
-        root.put("tasks", JSONArray().apply { snapshot.tasks.forEach { put(taskToJson(it)) } })
+        root.put("tasks", JSONArray().apply {
+            snapshot.tasks.forEach { put(taskToJson(it, includeRepeatPreviewRange)) }
+        })
         root.put("purges", JSONArray().apply {
             snapshot.purges.forEach { put(JSONObject().put("taskId", it.taskId).put("purgedAt", it.purgedAt)) }
         })
@@ -38,7 +57,7 @@ object SnapshotCodec {
         return SyncSnapshot(tasks, purges, profiles)
     }
 
-    private fun taskToJson(task: TaskEntity) = JSONObject()
+    private fun taskToJson(task: TaskEntity, includeRepeatPreviewRange: Boolean) = JSONObject()
         .put("id", task.id)
         .put("seriesId", task.seriesId)
         .put("title", task.title)
@@ -49,7 +68,7 @@ object SnapshotCodec {
         .put("color", task.color)
         .put("repeatRule", task.repeatRule)
         .put("repeatAnchor", task.repeatAnchor)
-        .put("repeatPreviewRange", task.repeatPreviewRange)
+        .apply { if (includeRepeatPreviewRange) put("repeatPreviewRange", task.repeatPreviewRange) }
         .put("reminderMinutesBefore", task.reminderMinutesBefore)
         .put("notifyAtStart", task.notifyAtStart)
         .put("reminderSound", task.reminderSound)

@@ -11,6 +11,7 @@ import ru.simple.mycalendar.v2.notify.ReminderScheduler
 import ru.simple.mycalendar.v2.security.EncryptedEnvelope
 import ru.simple.mycalendar.v2.security.SyncKeyController
 import ru.simple.mycalendar.v2.sync.SnapshotCodec
+import ru.simple.mycalendar.v2.sync.SnapshotStateFingerprint
 import ru.simple.mycalendar.v2.sync.SyncSnapshot
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -203,21 +204,15 @@ class BluetoothPeerProtocol(
             SyncSnapshot(dao.snapshotTasks(), dao.snapshotPurges(), dao.snapshotProfiles())
         }
         val plain = SnapshotCodec.encode(snapshot)
-        return PreparedSnapshot(plain, MessageDigest.getInstance("SHA-256").digest(plain))
+        return PreparedSnapshot(plain, SnapshotStateFingerprint.digest(snapshot))
     }
 
     /** Canonical local state used only to build a keyed BLE equality tag. */
     fun snapshotDigest(): ByteArray = runBlocking { calculateSnapshotDigest() }
 
     private suspend fun calculateSnapshotDigest(): ByteArray {
-        val plain = SnapshotCodec.encode(
-            SyncSnapshot(dao.snapshotTasks(), dao.snapshotPurges(), dao.snapshotProfiles())
-        )
-        return try {
-            MessageDigest.getInstance("SHA-256").digest(plain)
-        } finally {
-            plain.fill(0)
-        }
+        val snapshot = SyncSnapshot(dao.snapshotTasks(), dao.snapshotPurges(), dao.snapshotProfiles())
+        return SnapshotStateFingerprint.digest(snapshot)
     }
 
     private fun stateTag(digest: ByteArray, clientNonce: ByteArray, serverNonce: ByteArray): ByteArray {
